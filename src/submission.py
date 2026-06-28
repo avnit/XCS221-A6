@@ -45,8 +45,22 @@ class ExactInference(object):
     ##################################################################################
 
     def observe(self, agentX, agentY, observedDist):
-        pass
         # ### START CODE HERE ###
+        for row in range(self.belief.getNumRows()):
+            for col in range(self.belief.getNumCols()):
+                prior_prob = self.belief.getProb(row, col)
+                
+                carX = util.colToX(col)
+                carY = util.rowToY(row)
+                
+                dist = math.sqrt((agentX - carX)**2 + (agentY - carY)**2)
+                
+                emission_prob = util.pdf(dist, Const.SONAR_STD, observedDist)
+                
+                posterior_prob = prior_prob * emission_prob
+                self.belief.setProb(row, col, posterior_prob)
+        
+        self.belief.normalize()
         # ### END CODE HERE ###
 
     ##################################################################################
@@ -70,6 +84,22 @@ class ExactInference(object):
     def elapseTime(self):
         if self.skipElapse: return ### ONLY FOR THE GRADER TO USE IN Problem 2
         # ### START CODE HERE ###
+        new_belief = util.Belief(self.belief.getNumRows(), self.belief.getNumCols(), 0)
+        
+        for old_row in range(self.belief.getNumRows()):
+            for old_col in range(self.belief.getNumCols()):
+                old_tile = (old_row, old_col)
+                old_prob = self.belief.getProb(old_row, old_col)
+                if old_prob > 0:
+                    for new_row in range(self.belief.getNumRows()):
+                        for new_col in range(self.belief.getNumCols()):
+                            new_tile = (new_row, new_col)
+                            trans_prob = self.transProb.get((old_tile, new_tile), 0)
+                            if trans_prob > 0:
+                                new_belief.addProb(new_row, new_col, old_prob * trans_prob)
+
+        self.belief = new_belief
+        self.belief.normalize()
         # ### END CODE HERE ###
 
     # Function: Get Belief
@@ -164,6 +194,23 @@ class ParticleFilter(object):
     ##################################################################################
     def observe(self, agentX, agentY, observedDist):
         # ### START CODE HERE ###
+        weighted_dist = collections.defaultdict(float)
+        for tile in self.particles:
+            carX = util.colToX(tile[1])
+            carY = util.rowToY(tile[0])
+            dist = math.sqrt((agentX - carX)**2 + (agentY - carY)**2)
+            emission_prob = util.pdf(dist, Const.SONAR_STD, observedDist)
+            weighted_dist[tile] = self.particles[tile] * emission_prob
+
+        if sum(weighted_dist.values()) == 0:
+            return
+
+        new_particles = collections.defaultdict(int)
+        for _ in range(self.NUM_PARTICLES):
+            sampled_tile = util.weightedRandomChoice(weighted_dist)
+            new_particles[sampled_tile] += 1
+        
+        self.particles = new_particles
         # ### END CODE HERE ###
 
         self.updateBelief()
@@ -192,8 +239,18 @@ class ParticleFilter(object):
     # - You should NOT call self.updateBelief() at the end of this function.
     ##################################################################################
     def elapseTime(self):
-        pass
         # ### START CODE HERE ###
+        new_particles = collections.defaultdict(int)
+        for old_tile in self.particles:
+            num_at_tile = self.particles[old_tile]
+            for _ in range(num_at_tile):
+                # The transProbDict[old_tile] contains the weighted distribution 
+                # of new tiles given the old tile.
+                new_tile = util.weightedRandomChoice(self.transProbDict[old_tile])
+                new_particles[new_tile] += 1
+        
+        # FIX: Assign the newly generated particles back to self.particles
+        self.particles = new_particles
         # ### END CODE HERE ###
 
     # Function: Get Belief
@@ -243,6 +300,31 @@ class ExactInferenceWithSensorDeception(ExactInference):
     def observe(self, agentX: int, agentY: int, observedDist: float):
         pass
         # ### START CODE HERE ###
+        skew_sq = self.skewness**2
+        factor1 = 1.0 / (1.0 + skew_sq)
+        factor2 = math.sqrt(2.0 * factor1)
+        
+        adjusted_observed_dist = factor1 * observedDist + factor2
+        
+        # Now, update the probabilities using the adjusted observed distance, 
+        # similar to ExactInference.observe
+        for row in range(self.belief.getNumRows()):
+            for col in range(self.belief.getNumCols()):
+                prior_prob = self.belief.getProb(row, col)
+                
+                carX = util.colToX(col)
+                carY = util.rowToY(row)
+                
+                # Calculate the true distance
+                dist = math.sqrt((agentX - carX)**2 + (agentY - carY)**2)
+                
+                # Calculate the emission probability using the adjusted observed distance as the observation
+                emission_prob = util.pdf(dist, Const.SONAR_STD, adjusted_observed_dist)
+                
+                posterior_prob = prior_prob * emission_prob
+                self.belief.setProb(row, col, posterior_prob)
+        
+        self.belief.normalize()
         # ### END CODE HERE ###
 
     def elapseTime(self):
